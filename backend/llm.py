@@ -1,6 +1,6 @@
 from collections.abc import AsyncIterator
 from typing import Literal, TypedDict
-from langchain_ollama import ChatOllama
+from langchain_openai import ChatOpenAI
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 import os
 from pathlib import Path
@@ -12,11 +12,6 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 
 MODEL_NAME = os.getenv("MODEL_NAME", "qwen3:8b")
-
-# Steuert, ob das Modell seinen Denkprozess (Reasoning) ausgeben soll. Modelle ohne
-# Thinking-Unterstützung (z. B. llama3.2) müssen dies über REASONING_ENABLED=false deaktivieren,
-# da Ollama sonst einen Fehler zurückgibt.
-REASONING_ENABLED = os.getenv("REASONING_ENABLED", "true").lower() in {"1", "true", "yes", "on"}
 
 # Typdefinition für Nachrichten, die an das LLM gesendet werden. Jede Nachricht hat eine Rolle (system, user oder assistant) und den Inhalt der Nachricht.
 class Message(TypedDict):
@@ -30,18 +25,19 @@ class StreamChunk(TypedDict):
     text: str
 
 # Asynchrone Funktion, die eine Liste von Nachrichten an das LLM sendet und die Antwort in Form eines asynchronen Iterators von Chunks zurückgibt.
-# Über den Parameter reasoning kann das Reasoning pro Aufruf ein- oder ausgeschaltet werden; ohne Angabe gilt REASONING_ENABLED.
-async def stream_chat(
-    messages: list[Message],
-    *,
-    reasoning: bool | None = None,
-) -> AsyncIterator[StreamChunk]:
-    if reasoning is None:
-        reasoning = REASONING_ENABLED
-
-    # Initialisierung des ChatOllama-Modells mit dem in der .env-Datei angegebenen Modellnamen.
-    llm = ChatOllama(model=MODEL_NAME, reasoning=reasoning)
-
+async def stream_chat(messages: list[Message]) -> AsyncIterator[StreamChunk]:
+    reasoning = {
+        "effort": "medium",  # 'low', 'medium', or 'high'
+        "summary": "auto",  # 'detailed', 'auto', or None
+    }
+    
+    llm = ChatOpenAI(
+        model=os.getenv("OPENAI_MODEL", "llama3.2"),
+        api_key=os.getenv("OPENAI_API_KEY", "ollama"),
+        base_url=os.getenv("OPENAI_BASE_URL", "http://localhost:11434/v1"),
+        reasoning=reasoning
+    )
+    
     langchain_messages = []
 
     # Konvertierung der Nachrichten in das Format, das von LangChain erwartet wird (SystemMessage, HumanMessage, AIMessage).
@@ -53,17 +49,24 @@ async def stream_chat(
         else:
             langchain_messages.append(HumanMessage(message["content"]))
 
-    # Asynchrone Iteration über die vom LLM gestreamten Antworten.
+    # Asynchrone Iteration über die vom LLM gestreamten Antworten, Debug-Ausgabe der empfangenen Chunks
+    # sowie Typprüfung und Weiterleitung von Reasoning- und Inhalts-Chunks an den Aufrufer.
+    # Bei deaktiviertem Reasoning ist chunk.content ein String, der direkt als Content weitergegeben wird;
+    # bei aktivem Reasoning ist chunk.content eine Liste, aus der bei type == "reasoning" der
+    # Denkprozess (summary_text) und bei type == "text" die eigentliche Antwort extrahiert wird.
     async for chunk in llm.astream(langchain_messages):
-        # Der Denkprozess wird von ChatOllama getrennt in additional_kwargs abgelegt.
-        reasoning_text = chunk.additional_kwargs.get("reasoning_content")
-        if isinstance(reasoning_text, str) and reasoning_text:
-            yield {"type": "reasoning", "text": reasoning_text}
-
-        if isinstance(chunk.content, str):
-            if chunk.content:
-                yield {"type": "content", "text": chunk.content}
-        elif isinstance(chunk.content, list):
-            for block in chunk.content:
-                if isinstance(block, dict) and isinstance(block.get("text"), str):
-                    yield {"type": "content", "text": block["text"]}
+        print(f"Received chunk: {chunk}")
+        if isinstance(chunk.content, str) and chunk.content:
+            yield {"type": "content", "text": chunk.content}
+        if isinstance(chunk.content, list) and chunk.content:
+            first_block = chunk.content[0]
+            if isinstance(first_block, dict) and first_block.get("type") == "reasoning":
+                summary_list = first_block.get("summary")
+                if isinstance(summary_list, list) and summary_list:
+                    first_summary = summary_list[0]
+                    if isinstance(first_summary, dict) and first_summary.get("type") == "summary_text":
+                        text = first_summary.get("text")
+                        yield {"type": "reasoning", "text": text}
+            if isinstance(first_block, dict) and first_block.get("type") == "text":
+                text = first_block.get("text")
+                yield {"type": "content", "text": text}

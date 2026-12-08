@@ -26,9 +26,8 @@ async def stream_answer(question: str) -> AsyncIterator[StreamChunk]:
     ]
 
     # Asynchrone Iteration über die vom LLM gestreamten Cypher-Abfragechunks, um die vollständige Cypher-Abfrage zu erstellen.
-    # Reasoning ist hier deaktiviert, damit der Denkprozess nicht in die Cypher-Abfrage gelangt.
     cypher = ""
-    async for chunk in stream_chat(cypher_messages, reasoning=False):
+    async for chunk in stream_chat(cypher_messages):
         if chunk["type"] == "content":
             cypher += chunk["text"]
 
@@ -51,6 +50,5 @@ async def stream_answer(question: str) -> AsyncIterator[StreamChunk]:
     ]
 
     # Asynchrone Iteration über die vom LLM gestreamten Antwortchunks, um die endgültige Antwort an den Benutzer zu generieren.
-    # Reasoning- und Inhalts-Chunks werden unverändert an den Aufrufer weitergereicht.
     async for chunk in stream_chat(answer_messages):
         yield chunk
