@@ -1,7 +1,6 @@
 import json
 from pathlib import Path
 
-from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
@@ -12,10 +11,6 @@ from chat_service import stream_answer
 # FastAPI-Anwendung für das Backend der Regesta Chat-Anwendung.
 # Dieses Skript stellt die Endpunkte bereit, über die das Frontend mit dem Backend kommunizieren kann, um Fragen zu stellen und Antworten zu erhalten.
 # Es enthält auch Endpunkte für die Überprüfung des Systemstatus und den Zugriff auf das Neo4j-Datenbankschema.
-
-BASE_DIR = Path(__file__).resolve().parent.parent
-
-load_dotenv(BASE_DIR / ".env")
 
 # FastAPI-Anwendung initialisieren
 app = FastAPI(
