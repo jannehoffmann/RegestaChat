@@ -67,9 +67,10 @@ NEO4J_USER=neo4j
 
 MCP_URL=http://localhost:8080/mcp
 MODEL_NAME=qwen3:8b
+REASONING_ENABLED=true
 ```
 
-Die Werte `NEO4J_PASSWORD`, `NEO4J_DATABASE`, `NEO4J_URI`, `NEO4J_USER`, `MCP_URL` und `MODEL_NAME` müssen zu deiner lokalen Installation passen.
+Die Werte `NEO4J_PASSWORD`, `NEO4J_DATABASE`, `NEO4J_URI`, `NEO4J_USER`, `MCP_URL`, `MODEL_NAME` und `REASONING_ENABLED` müssen zu deiner lokalen Installation passen.
 
 Wichtig:
 
@@ -77,6 +78,7 @@ Wichtig:
 - Committe die `.env`-Datei nicht in Git.
 - Die `.env`-Datei ist bereits in der `.gitignore` enthalten.
 - Die Werte in `docker-compose.yml` und `.env` müssen zusammenpassen.
+- `REASONING_ENABLED` steuert, ob der Denkprozess des Modells angezeigt wird. Bei Modellen ohne Thinking-Unterstützung (z. B. `llama3.2`) muss der Wert auf `false` gesetzt werden, da Ollama sonst einen Fehler zurückgibt.
 
 ## 3. Neo4j und Neo4j-MCP mit Docker starten
 

@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -36,10 +37,12 @@ class ChatRequest(BaseModel):
 # Endpunkt für den Chat mit Streaming-Antworten
 @app.post("/chat")
 async def chat(request: ChatRequest):
-    # Streaming-Antwort vom Chat-Service (Methode stream_answer) zurückgeben
+    # Streaming-Antwort vom Chat-Service (Methode stream_answer) zurückgeben.
+    # Jeder Chunk wird als JSON-Objekt mit "type" (reasoning/content) und "text" gesendet,
+    # damit das Frontend Denkprozess und Antwort unterscheiden kann.
     async def events():
         async for chunk in stream_answer(request.message):
-            yield f"data:{chunk}\n\n"
+            yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
 
     return StreamingResponse(
         events(),

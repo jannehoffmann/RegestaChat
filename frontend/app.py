@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import streamlit as st
 
@@ -14,6 +16,10 @@ if "messages" not in st.session_state:
 # Anzeige des Chatverlaufs
 for message in st.session_state.messages:
     with st.chat_message(message["role"]):
+        # Der Denkprozess wird, sofern vorhanden, in einem zugeklappten Bereich angezeigt.
+        if message.get("reasoning"):
+            with st.expander("Denkprozess"):
+                st.markdown(message["reasoning"])
         st.markdown(message["content"])
 
 # Eingabefeld für neue Nachrichten
@@ -32,12 +38,15 @@ if prompt:
     with st.chat_message("user"):
         st.markdown(prompt)
 
-    # Platzhalter für die Antwort des Assistenten (notwendig, um die Antwort während des Streamings zu aktualisieren)
-    placeholder = st.empty()
+    # Platzhalter für Denkprozess und Antwort des Assistenten (notwendig, um beide während des Streamings zu aktualisieren)
+    reasoning = ""
     answer = ""
 
     # Streaming der Antwort vom Backend-Server
     with st.chat_message("assistant"):
+        reasoning_placeholder = st.empty()
+        answer_placeholder = st.empty()
+
         # Streaming der Antwort vom Backend-Server (Endpunkt: /chat)
         with httpx.stream(
             "POST",
@@ -47,13 +56,24 @@ if prompt:
         ) as response:
             response.raise_for_status()
             for line in response.iter_lines():
-                if line.startswith("data:"):
-                    chunk = line.removeprefix("data:")
-                    answer += chunk
-                    placeholder.markdown(answer)
+                if not line.startswith("data:"):
+                    continue
+
+                # Jeder Chunk ist ein JSON-Objekt mit "type" (reasoning/content) und "text".
+                chunk = json.loads(line.removeprefix("data:").strip())
+
+                if chunk["type"] == "reasoning":
+                    reasoning += chunk["text"]
+                    with reasoning_placeholder.container():
+                        with st.expander("Denkprozess", expanded=True):
+                            st.markdown(reasoning)
+                else:
+                    answer += chunk["text"]
+                    answer_placeholder.markdown(answer)
 
     # Nach dem Streaming wird die vollständige Antwort des Assistenten zum Chatverlauf hinzugefügt
     st.session_state.messages.append({
         "role": "assistant",
         "content": answer,
+        "reasoning": reasoning,
     })
