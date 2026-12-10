@@ -9,9 +9,13 @@ services:
       NEO4J_AUTH: neo4j/${NEO4J_PASSWORD}
       NEO4J_PLUGINS: '["apoc"]'
       NEO4J_initial_dbms_default__database: ${NEO4J_DATABASE}
+      NEO4J_dbms_security_procedures_unrestricted: "apoc.*,atag.*"
+      NEO4J_dbms_security_procedures_allowlist: "apoc.*,atag.*"
     volumes:
       - neo4j_data:/data
       - neo4j_logs:/logs
+      - ./plugins:/plugins
+      - ./data_preprocessing:/import
     restart: unless-stopped
 
   neo4j-mcp:
@@ -30,6 +34,4 @@ services:
 
 volumes:
   neo4j_data:
-    #external: true
   neo4j_logs:
-    #external: true

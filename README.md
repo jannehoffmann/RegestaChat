@@ -34,10 +34,12 @@ ollama --version
 │   ├── chat_service.py
 │   ├── llm.py
 │   ├── mcp_client.py
+│   ├── tracing.py
 │   └── requirements.txt
 ├── frontend/
 │   ├── app.py
 │   └── requirements.txt
+├── traces/
 ├── docker-compose.yml
 ├── .env
 └── README.md
@@ -68,6 +70,9 @@ NEO4J_USER=neo4j
 MCP_URL=http://localhost:8080/mcp
 MODEL_NAME=qwen3:8b
 REASONING_ENABLED=true
+
+TRACE_ENABLED=true
+TRACE_DIR=traces
 ```
 
 Die Werte `NEO4J_PASSWORD`, `NEO4J_DATABASE`, `NEO4J_URI`, `NEO4J_USER`, `MCP_URL`, `MODEL_NAME` und `REASONING_ENABLED` müssen zu deiner lokalen Installation passen.
@@ -141,7 +146,7 @@ Am einfachsten werden Backend und Frontend in derselben virtuellen Umgebung inst
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install -r backend/requirements.txt
+python -m pip install -r backendOld/requirements.txt
 python -m pip install -r frontend/requirements.txt
 ```
 
@@ -150,7 +155,7 @@ python -m pip install -r frontend/requirements.txt
 Öffne ein Terminal und starte das FastAPI-Backend:
 
 ```bash
-cd backend
+cd backendOld
 source .venv/bin/activate
 uvicorn main:app --reload --port 8000
 ```
@@ -190,3 +195,34 @@ curl http://127.0.0.1:8000/graph/schema
 ```
 
 Danach kann die Anwendung über Streamlit unter `http://localhost:8501` verwendet werden.
+
+## 9. Nachvollziehbarkeit: JSON-Protokoll der Antworten
+
+Zu jeder Chat-Anfrage schreibt das Backend eine JSON-Datei mit allen
+Metainformationen der Antwort nach `traces/` (Dateiname:
+`<Zeitstempel>_<ID>.json`). Zuständig dafür ist `backendOld`.
+
+Inhalt einer Protokolldatei:
+
+| Feld | Bedeutung |
+| --- | --- |
+| `trace_id` | Eindeutige ID der Anfrage (Zeitstempel + Zufalls-Suffix) |
+| `question` | Die Frage des Nutzers |
+| `started_at`, `finished_at`, `duration_seconds` | Zeitpunkt und Dauer der Verarbeitung |
+| `tokens` | Verbrauchte Token über alle LLM-Aufrufe: `input_tokens`, `output_tokens`, `total_tokens` |
+| `reasoning` | Der gesamte Denkprozess des Modells in lesbarer Form, je LLM-Aufruf beschriftet |
+| `tool_calls` | Jeder MCP-Tool-Call (`get-schema`, `read-cypher`) mit Parametern, Ergebnis, Dauer und Fehler |
+| `llm_calls` | Jeder LLM-Aufruf mit Modell, vollständigem Prompt, Reasoning, Ausgabe, Token und Ollama-Metadaten |
+| `steps` | Alle Schritte (Tool-Calls und LLM-Aufrufe) in chronologischer Reihenfolge |
+| `final_answer` | Das finale Ergebnis, also die an den Nutzer gestreamte Antwort |
+| `error` | Fehler, falls die Anfrage abgebrochen ist (sonst `null`) |
+
+Die Datei wird auch dann geschrieben, wenn eine Anfrage mit einem Fehler
+endet. Über `TRACE_ENABLED=false` lässt sich die Protokollierung abschalten,
+über `TRACE_DIR` das Zielverzeichnis ändern.
+
+Letztes Protokoll ansehen:
+
+```bash
+ls -t traces | head -1
+```
