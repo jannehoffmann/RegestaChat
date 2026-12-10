@@ -1,7 +1,14 @@
+# API
 fastapi==0.115.6
-fastmcp==2.11.3
 uvicorn==0.23.2
 pydantic==2.13.5
 python-dotenv==1.1.0
+
+# LLM
 langchain-ollama==0.3.10
 langchain-core==0.3.79
+
+# MCP (Client in backend/clients, Server in mcp_server/)
+fastmcp==2.11.3
+mcp==1.12.4
+httpx==0.29.0
