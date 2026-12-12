@@ -2,7 +2,7 @@ import time
 from collections.abc import AsyncIterator
 from typing import Any
 
-from langchain_ollama import ChatOllama
+from langchain_openai import ChatOpenAI
 from langchain_core.messages import AIMessage
 
 from backend.clients.tools import to_llm_tools
@@ -10,7 +10,12 @@ from backend.models import Message, StreamChunk, Decision
 from backend.util.mapping_utils import to_langchain
 from backend.util.tracing import current_trace
 
-from backend.config import MODEL_NAME, REASONING_ENABLED
+from backend.config import (
+    OPENAI_MODEL_NAME,
+    OPENAI_API_KEY,
+    OPENAI_BASE_URL,
+    REASONING_ENABLED,
+)
 
 
 def _extract_tokens(
@@ -54,7 +59,11 @@ async def stream_chat(
     label: str = "answer",
 ) -> AsyncIterator[StreamChunk]:
 
-    llm = ChatOllama(model=MODEL_NAME, reasoning=REASONING_ENABLED).bind_tools(to_llm_tools(tools))
+    llm = ChatOpenAI(
+        model=OPENAI_MODEL_NAME,
+        base_url=OPENAI_BASE_URL,
+        api_key=OPENAI_API_KEY
+    ).bind_tools(to_llm_tools(tools))
 
     langchain_messages = to_langchain(messages)
 
@@ -114,7 +123,7 @@ async def stream_chat(
         if trace is not None:
             trace.add_llm_call(
                 label=label,
-                model=MODEL_NAME,
+                model=OPENAI_MODEL_NAME,
                 reasoning_enabled=REASONING_ENABLED,
                 messages=messages,
                 reasoning=reasoning_log,
@@ -132,7 +141,11 @@ async def decide(
     *,
     label: str = "decide",
 ) -> Decision:
-    llm = ChatOllama(model=MODEL_NAME, reasoning=REASONING_ENABLED).bind_tools(to_llm_tools(tools))
+    llm = ChatOpenAI(
+        model=OPENAI_MODEL_NAME,
+        base_url=OPENAI_BASE_URL,
+        api_key=OPENAI_API_KEY
+    ).bind_tools(to_llm_tools(tools))
 
     trace = current_trace()
     started = time.perf_counter()
@@ -170,7 +183,7 @@ async def decide(
         if trace is not None:
             trace.add_llm_call(
                 label=label,
-                model=MODEL_NAME,
+                model=OPENAI_MODEL_NAME,
                 reasoning_enabled=REASONING_ENABLED,
                 messages=messages,
                 reasoning=reasoning_log,
