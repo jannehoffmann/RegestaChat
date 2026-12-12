@@ -64,3 +64,4 @@ htmlcov/
 *.sqlite
 *.sqlite3
 *.db
+traces
