@@ -59,17 +59,24 @@ if prompt:
                 if not line.startswith("data:"):
                     continue
 
-                # Jeder Chunk ist ein JSON-Objekt mit "type" (reasoning/content) und "text".
+                # Jeder Chunk ist ein JSON-Objekt mit "type":
+                #   "reasoning" / "content" -> enthält "text"
+                #   "tool_call"             -> enthält "name" und "args"
                 chunk = json.loads(line.removeprefix("data:").strip())
+                chunk_type = chunk.get("type")
 
-                if chunk["type"] == "reasoning":
+                if chunk_type == "reasoning":
                     reasoning += chunk["text"]
                     with reasoning_placeholder.container():
                         with st.expander("Denkprozess", expanded=True):
                             st.markdown(reasoning)
-                else:
+                elif chunk_type == "content":
                     answer += chunk["text"]
                     answer_placeholder.markdown(answer)
+                elif chunk_type == "tool_call":
+                    # Interner Tool-Aufruf des Modells: kurz sichtbar machen,
+                    # aber nicht als Antworttext behandeln.
+                    st.caption(f"🔧 Tool: `{chunk['name']}` {chunk['args']}")
 
     # Nach dem Streaming wird die vollständige Antwort des Assistenten zum Chatverlauf hinzugefügt
     st.session_state.messages.append({
