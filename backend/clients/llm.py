@@ -114,7 +114,6 @@ async def stream_chat(
         if trace is not None:
             trace.add_llm_call(
                 label=label,
-                model=MODEL_NAME,
                 reasoning_enabled=REASONING_ENABLED,
                 messages=messages,
                 reasoning=reasoning_log,
@@ -170,7 +169,6 @@ async def decide(
         if trace is not None:
             trace.add_llm_call(
                 label=label,
-                model=MODEL_NAME,
                 reasoning_enabled=REASONING_ENABLED,
                 messages=messages,
                 reasoning=reasoning_log,

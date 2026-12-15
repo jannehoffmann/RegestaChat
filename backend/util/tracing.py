@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import time
 import uuid
 from contextvars import ContextVar
@@ -9,13 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from backend.config import BASE_DIR
-
-_trace_dir = Path(os.getenv("TRACE_DIR") or "traces")
-TRACE_DIR = _trace_dir if _trace_dir.is_absolute() else BASE_DIR / _trace_dir
-
-TRACE_ENABLED = os.getenv("TRACE_ENABLED", "true").lower() in {"1", "true", "yes", "on"}
-
+from backend.config import TRACE_DIR, TRACE_ENABLED, MODEL_NAME
 
 
 def _jsonable(value: Any, _depth: int = 0) -> Any:
@@ -31,7 +24,7 @@ def _jsonable(value: Any, _depth: int = 0) -> Any:
     if isinstance(value, (list, tuple, set, frozenset)):
         return [_jsonable(item, _depth + 1) for item in value]
 
-    # Pydantic-Modelle (z. B. TextContent des MCP-Clients)
+    # pydantic models
     dump = getattr(value, "model_dump", None)
     if callable(dump):
         try:
@@ -54,21 +47,21 @@ def _jsonable(value: Any, _depth: int = 0) -> Any:
 class Trace:
     def __init__(self, question: str):
         self.id = f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}_{uuid.uuid4().hex[:8]}"
+        self.model = MODEL_NAME
         self.question = question
         self.started_at = datetime.now(timezone.utc)
         self._start_perf = time.perf_counter()
+        self.tools: list[str] = []
         self.steps: list[dict[str, Any]] = []
         self.final_answer: str = ""
         self.error: dict[str, Any] | None = None
         self.path: Path | None = None
-
-    # --- Aufzeichnen einzelner Schritte -------------------------------------
+        self.sources: list[dict] = []
 
     def add_llm_call(
         self,
         *,
         label: str,
-        model: str,
         reasoning_enabled: bool,
         messages: list[dict[str, Any]],
         reasoning: str,
@@ -83,11 +76,10 @@ class Trace:
                 "step": len(self.steps) + 1,
                 "type": "llm_call",
                 "label": label,
-                "model": model,
                 "reasoning_enabled": reasoning_enabled,
                 "messages": _jsonable(messages),
                 "reasoning": reasoning,
-                "content": content,
+                "llm_reply": content,
                 "tokens": _jsonable(tokens),
                 "response_metadata": _jsonable(response_metadata or {}),
                 "duration_seconds": duration_seconds,
@@ -117,6 +109,7 @@ class Trace:
                 "error": error,
             }
         )
+        self.tools.append(tool)
 
     # --- Auswertung ---------------------------------------------------------
 
@@ -142,14 +135,14 @@ class Trace:
         finished_at = datetime.now(timezone.utc)
         return {
             "trace_id": self.id,
+            "model": self.model,
             "question": self.question,
             "started_at": self.started_at.isoformat(),
             "finished_at": finished_at.isoformat(),
             "duration_seconds": round(time.perf_counter() - self._start_perf, 3),
             "tokens": self.token_totals(),
             "reasoning": self.readable_reasoning(),
-            "tool_calls": [step for step in self.steps if step["type"] == "tool_call"],
-            "llm_calls": [step for step in self.steps if step["type"] == "llm_call"],
+            "tool_calls": self.tools,
             "steps": self.steps,
             "final_answer": self.final_answer,
             "error": self.error,
