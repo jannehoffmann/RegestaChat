@@ -55,7 +55,7 @@ WITH row, e
 MATCH (reg:Regesta {identifier: row.identifier})
 CREATE (ann:Annotation:RegestaAnnotation {
   uuid: randomUUID(), type:'ri:legalAct', label:'legalAct',
-  role:'rechtsakt', verb: row.verb, source:'LLM based LegalAct Extension'
+  verb: row.verb, source:'LLM based LegalAct Extension'
 })
 CREATE (reg)-[:HAS_ANNOTATION]->(ann)
 CREATE (ann)-[:REFERS_TO]->(e)

@@ -5,7 +5,7 @@ pydantic==2.13.5
 python-dotenv==1.1.0
 
 # LLM
-langchain-ollama==0.3.10
+langchain-openai==0.3.35
 langchain-core==0.3.79
 
 # MCP (Client in backend/clients, Server in mcp_server/)
