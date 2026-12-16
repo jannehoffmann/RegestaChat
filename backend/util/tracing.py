@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from backend.config import TRACE_DIR, TRACE_ENABLED, MODEL_NAME
+from backend.config import TRACE_DIR, TRACE_ENABLED, OPENAI_MODEL_NAME
 
 
 def _jsonable(value: Any, _depth: int = 0) -> Any:
@@ -47,7 +47,7 @@ def _jsonable(value: Any, _depth: int = 0) -> Any:
 class Trace:
     def __init__(self, question: str):
         self.id = f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}_{uuid.uuid4().hex[:8]}"
-        self.model = MODEL_NAME
+        self.model = OPENAI_MODEL_NAME
         self.question = question
         self.started_at = datetime.now(timezone.utc)
         self._start_perf = time.perf_counter()
