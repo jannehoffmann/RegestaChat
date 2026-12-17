@@ -1,25 +1,42 @@
-from typing import Sequence
+import json
+from collections.abc import Sequence
+from typing import Any
 
-from langchain_core.messages import BaseMessage, SystemMessage, HumanMessage, AIMessage, ToolMessage
 from mcp.types import ContentBlock
 
 from backend.models import Message
 
 
-def to_langchain(messages: list[Message]) -> list[BaseMessage]:
-    out: list[BaseMessage] = []
+def to_openai_messages(messages: list[Message]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
 
     for m in messages:
         role = m["role"]
 
-        if role == "system":
-            out.append(SystemMessage(m["content"]))
-        elif role == "user":
-            out.append(HumanMessage(m["content"]))
+        if role in {"system", "user"}:
+            out.append({"role": role, "content": m["content"]})
         elif role == "assistant":
-            out.append(AIMessage(m["content"], tool_calls=m.get("tool_calls", [])))
+            msg: dict[str, Any] = {"role": "assistant", "content": m["content"]}
+            tool_calls = m.get("tool_calls")
+            if tool_calls:
+                msg["tool_calls"] = [
+                    {
+                        "id": tc["id"],
+                        "type": "function",
+                        "function": {
+                            "name": tc["name"],
+                            "arguments": json.dumps(tc["args"], ensure_ascii=False),
+                        },
+                    }
+                    for tc in tool_calls
+                ]
+            out.append(msg)
         elif role == "tool":
-            out.append(ToolMessage(m["content"], tool_call_id=m["tool_call_id"]))
+            out.append({
+                "role": "tool",
+                "content": m["content"],
+                "tool_call_id": m["tool_call_id"],
+            })
         else:
             raise ValueError(f"unknown role: {role!r}")
 
