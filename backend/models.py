@@ -26,12 +26,23 @@ class StreamChunk(TypedDict):
     type: Literal["reasoning", "content"]
     text: str
 
+
 class ToolCall(TypedDict):
     name: str
     args: dict[str, Any]
     id: str
 
 
-class Decision(TypedDict):
-    content: str
+class ToolCallsChunk(TypedDict):
+    type: Literal["tool_calls"]
     tool_calls: list[ToolCall]
+
+
+class ToolCallEvent(TypedDict):
+    type: Literal["tool_call"]
+    name: str
+    args: dict[str, Any]
+
+
+LLMStreamEvent = StreamChunk | ToolCallsChunk
+ChatStreamEvent = StreamChunk | ToolCallEvent

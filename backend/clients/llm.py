@@ -3,10 +3,10 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from langchain_openai import ChatOpenAI
-from langchain_core.messages import AIMessage
+from langchain_core.messages import BaseMessageChunk
 
 from backend.clients.tools import to_llm_tools
-from backend.models import Message, StreamChunk, Decision
+from backend.models import LLMStreamEvent, Message, StreamChunk, ToolCall, ToolCallsChunk
 from backend.util.mapping_utils import to_langchain
 from backend.util.tracing import current_trace
 
@@ -54,16 +54,17 @@ _NO_TOKENS: dict[str, int | None] = {
 
 async def stream_chat(
     messages: list[Message],
-    tools: list[dict],
+    tools: list[dict] | None = None,
     *,
-    label: str = "answer",
-) -> AsyncIterator[StreamChunk]:
-
-    llm = ChatOpenAI(
+    label: str = "chat",
+) -> AsyncIterator[LLMStreamEvent]:
+    base_llm = ChatOpenAI(
         model=OPENAI_MODEL_NAME,
         base_url=OPENAI_BASE_URL,
-        api_key=OPENAI_API_KEY
-    ).bind_tools(to_llm_tools(tools))
+        api_key=OPENAI_API_KEY,
+        stream_usage=True,
+    )
+    llm = base_llm.bind_tools(to_llm_tools(tools)) if tools else base_llm
 
     langchain_messages = to_langchain(messages)
 
@@ -73,10 +74,14 @@ async def stream_chat(
     content_log = ""
     tokens: dict[str, int] | None = None
     response_metadata: dict[str, Any] = {}
+    full_chunk: BaseMessageChunk | None = None
+    tool_calls: list[ToolCall] = []
     error: str | None = None
 
     try:
         async for chunk in llm.astream(langchain_messages):
+            full_chunk = chunk if full_chunk is None else full_chunk + chunk
+
             if getattr(chunk, "response_metadata", None):
                 response_metadata.update(chunk.response_metadata)
 
@@ -115,6 +120,10 @@ async def stream_chat(
                             reasoning_log += text
                             yield StreamChunk(type="reasoning", text=text)
 
+        tool_calls = getattr(full_chunk, "tool_calls", None) or []
+        if tool_calls:
+            yield ToolCallsChunk(type="tool_calls", tool_calls=tool_calls)
+
     except Exception as exc:
         error = f"{type(exc).__name__}: {exc}"
         raise
@@ -127,65 +136,10 @@ async def stream_chat(
                 messages=messages,
                 reasoning=reasoning_log,
                 content=content_log,
-                tokens=tokens or _NO_TOKENS,
-                response_metadata=response_metadata,
-                duration_seconds=round(time.perf_counter() - started, 3),
-                error=error,
-            )
-
-
-async def decide(
-    messages: list[Message],
-    tools: list[dict],
-    *,
-    label: str = "decide",
-) -> Decision:
-    llm = ChatOpenAI(
-        model=OPENAI_MODEL_NAME,
-        base_url=OPENAI_BASE_URL,
-        api_key=OPENAI_API_KEY
-    ).bind_tools(to_llm_tools(tools))
-
-    trace = current_trace()
-    started = time.perf_counter()
-    reasoning_log = ""
-    content = ""
-    tokens: dict[str, int] | None = None
-    response_metadata: dict[str, Any] = {}
-    error: str | None = None
-
-    try:
-        result = await llm.ainvoke(to_langchain(messages))
-
-        if not isinstance(result, AIMessage):
-            raise TypeError(f"unexpected message type: {type(result).__name__}")
-
-        response_metadata = result.response_metadata or {}
-        tokens = _extract_tokens(result.usage_metadata, response_metadata)
-
-        reasoning_text = result.additional_kwargs.get("reasoning_content")
-        if isinstance(reasoning_text, str):
-            reasoning_log = reasoning_text
-
-        content = result.content if isinstance(result.content, str) else ""
-
-        decision: Decision = {
-            "content": content,
-            "tool_calls": result.tool_calls,
-        }
-        return decision
-
-    except Exception as exc:
-        error = f"{type(exc).__name__}: {exc}"
-        raise
-    finally:
-        if trace is not None:
-            trace.add_llm_call(
-                label=label,
-                reasoning_enabled=REASONING_ENABLED,
-                messages=messages,
-                reasoning=reasoning_log,
-                content=content,
+                tool_calls=[
+                    {"name": call["name"], "args": call["args"]}
+                    for call in tool_calls
+                ],
                 tokens=tokens or _NO_TOKENS,
                 response_metadata=response_metadata,
                 duration_seconds=round(time.perf_counter() - started, 3),
