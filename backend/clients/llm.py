@@ -1,13 +1,13 @@
+import json
 import time
 from collections.abc import AsyncIterator
 from typing import Any
 
-from langchain_openai import ChatOpenAI
-from langchain_core.messages import AIMessage
+from openai import AsyncOpenAI
 
 from backend.clients.tools import to_llm_tools
-from backend.models import Message, StreamChunk, Decision
-from backend.util.mapping_utils import to_langchain
+from backend.models import LLMStreamEvent, Message, StreamChunk, ToolCall, ToolCallsChunk
+from backend.util.mapping_utils import to_openai_messages
 from backend.util.tracing import current_trace
 
 from backend.config import (
@@ -17,20 +17,20 @@ from backend.config import (
     REASONING_ENABLED,
 )
 
+_client = AsyncOpenAI(
+    base_url=OPENAI_BASE_URL,
+    api_key=OPENAI_API_KEY,
+)
 
-def _extract_tokens(
-    usage: dict[str, Any] | None,
-    metadata: dict[str, Any],
-) -> dict[str, int] | None:
-    """Token-Zahlen aus LangChain- oder Ollama-Feldern lesen."""
-    if usage:
-        input_tokens = usage.get("input_tokens")
-        output_tokens = usage.get("output_tokens")
-        total_tokens = usage.get("total_tokens")
-    else:
-        input_tokens = metadata.get("prompt_eval_count")
-        output_tokens = metadata.get("eval_count")
-        total_tokens = None
+
+def _extract_tokens(usage: Any) -> dict[str, int] | None:
+    """Token-Zahlen aus OpenAI-Usage-Objekt lesen."""
+    if usage is None:
+        return None
+
+    input_tokens = getattr(usage, "prompt_tokens", None)
+    output_tokens = getattr(usage, "completion_tokens", None)
+    total_tokens = getattr(usage, "total_tokens", None)
 
     if input_tokens is None and output_tokens is None:
         return None
@@ -45,6 +45,15 @@ def _extract_tokens(
     }
 
 
+def _parse_tool_args(raw_args: str) -> dict[str, Any]:
+    if not raw_args.strip():
+        return {}
+    parsed = json.loads(raw_args)
+    if not isinstance(parsed, dict):
+        raise ValueError(f"tool arguments must be a JSON object, got {type(parsed).__name__}")
+    return parsed
+
+
 _NO_TOKENS: dict[str, int | None] = {
     "input_tokens": None,
     "output_tokens": None,
@@ -54,18 +63,18 @@ _NO_TOKENS: dict[str, int | None] = {
 
 async def stream_chat(
     messages: list[Message],
-    tools: list[dict],
+    tools: list[dict] | None = None,
     *,
-    label: str = "answer",
-) -> AsyncIterator[StreamChunk]:
-
-    llm = ChatOpenAI(
-        model=OPENAI_MODEL_NAME,
-        base_url=OPENAI_BASE_URL,
-        api_key=OPENAI_API_KEY
-    ).bind_tools(to_llm_tools(tools))
-
-    langchain_messages = to_langchain(messages)
+    label: str = "chat",
+) -> AsyncIterator[LLMStreamEvent]:
+    request_kwargs: dict[str, Any] = {
+        "model": OPENAI_MODEL_NAME,
+        "messages": to_openai_messages(messages),
+        "stream": True,
+        "stream_options": {"include_usage": True},
+    }
+    if tools:
+        request_kwargs["tools"] = to_llm_tools(tools)
 
     trace = current_trace()
     started = time.perf_counter()
@@ -73,47 +82,67 @@ async def stream_chat(
     content_log = ""
     tokens: dict[str, int] | None = None
     response_metadata: dict[str, Any] = {}
+    raw_tool_calls: dict[int, dict[str, str]] = {}
+    tool_calls: list[ToolCall] = []
     error: str | None = None
 
     try:
-        async for chunk in llm.astream(langchain_messages):
-            if getattr(chunk, "response_metadata", None):
-                response_metadata.update(chunk.response_metadata)
+        stream = await _client.chat.completions.create(**request_kwargs)
+        async with stream:
+            async for chunk in stream:
+                if chunk.model:
+                    response_metadata["model_name"] = chunk.model
+                if chunk.system_fingerprint:
+                    response_metadata["system_fingerprint"] = chunk.system_fingerprint
 
-            chunk_tokens = _extract_tokens(
-                getattr(chunk, "usage_metadata", None),
-                response_metadata,
+                chunk_tokens = _extract_tokens(chunk.usage)
+                if chunk_tokens:
+                    tokens = chunk_tokens
+
+                if not chunk.choices:
+                    continue
+
+                choice = chunk.choices[0]
+                if choice.finish_reason:
+                    response_metadata["finish_reason"] = choice.finish_reason
+
+                delta = choice.delta
+                if delta is None:
+                    continue
+
+                reasoning_text = (
+                    getattr(delta, "reasoning_content", None)
+                    or getattr(delta, "reasoning", None)
+                )
+                if isinstance(reasoning_text, str) and reasoning_text:
+                    reasoning_log += reasoning_text
+                    yield StreamChunk(type="reasoning", text=reasoning_text)
+
+                if isinstance(delta.content, str) and delta.content:
+                    content_log += delta.content
+                    yield StreamChunk(type="content", text=delta.content)
+
+                for tc in delta.tool_calls or []:
+                    idx = tc.index if tc.index is not None else 0
+                    entry = raw_tool_calls.setdefault(idx, {"id": "", "name": "", "arguments": ""})
+                    if tc.id:
+                        entry["id"] = tc.id
+                    if tc.function and tc.function.name:
+                        entry["name"] += tc.function.name
+                    if tc.function and tc.function.arguments:
+                        entry["arguments"] += tc.function.arguments
+
+        for idx, tc in sorted(raw_tool_calls.items()):
+            tool_calls.append(
+                ToolCall(
+                    id=tc["id"] or f"call_{idx}",
+                    name=tc["name"],
+                    args=_parse_tool_args(tc["arguments"]),
+                )
             )
-            if chunk_tokens:
-                tokens = chunk_tokens
 
-            reasoning_text = chunk.additional_kwargs.get("reasoning_content")
-            if isinstance(reasoning_text, str) and reasoning_text:
-                reasoning_log += reasoning_text
-                yield StreamChunk(type="reasoning", text=reasoning_text)
-
-            if isinstance(chunk.content, str):
-                if chunk.content:
-                    content_log += chunk.content
-                    yield StreamChunk(type="content", text=chunk.content)
-            elif isinstance(chunk.content, list):
-                for block in chunk.content:
-                    if not isinstance(block, dict):
-                        continue
-
-                    block_type = block.get("type")
-
-                    if block_type == "text":
-                        text = block.get("text")
-                        if isinstance(text, str) and text:
-                            content_log += text
-                            yield StreamChunk(type="content", text=text)
-
-                    elif block_type in {"reasoning", "thinking"}:
-                        text = block.get(block_type) or block.get("text")
-                        if isinstance(text, str) and text:
-                            reasoning_log += text
-                            yield StreamChunk(type="reasoning", text=text)
+        if tool_calls:
+            yield ToolCallsChunk(type="tool_calls", tool_calls=tool_calls)
 
     except Exception as exc:
         error = f"{type(exc).__name__}: {exc}"
@@ -123,71 +152,14 @@ async def stream_chat(
         if trace is not None:
             trace.add_llm_call(
                 label=label,
-                model=OPENAI_MODEL_NAME,
                 reasoning_enabled=REASONING_ENABLED,
                 messages=messages,
                 reasoning=reasoning_log,
                 content=content_log,
-                tokens=tokens or _NO_TOKENS,
-                response_metadata=response_metadata,
-                duration_seconds=round(time.perf_counter() - started, 3),
-                error=error,
-            )
-
-
-async def decide(
-    messages: list[Message],
-    tools: list[dict],
-    *,
-    label: str = "decide",
-) -> Decision:
-    llm = ChatOpenAI(
-        model=OPENAI_MODEL_NAME,
-        base_url=OPENAI_BASE_URL,
-        api_key=OPENAI_API_KEY
-    ).bind_tools(to_llm_tools(tools))
-
-    trace = current_trace()
-    started = time.perf_counter()
-    reasoning_log = ""
-    content = ""
-    tokens: dict[str, int] | None = None
-    response_metadata: dict[str, Any] = {}
-    error: str | None = None
-
-    try:
-        result = await llm.ainvoke(to_langchain(messages))
-
-        if not isinstance(result, AIMessage):
-            raise TypeError(f"unexpected message type: {type(result).__name__}")
-
-        response_metadata = result.response_metadata or {}
-        tokens = _extract_tokens(result.usage_metadata, response_metadata)
-
-        reasoning_text = result.additional_kwargs.get("reasoning_content")
-        if isinstance(reasoning_text, str):
-            reasoning_log = reasoning_text
-
-        content = result.content if isinstance(result.content, str) else ""
-
-        decision: Decision = {
-            "content": content,
-            "tool_calls": result.tool_calls,
-        }
-        return decision
-
-    except Exception as exc:
-        error = f"{type(exc).__name__}: {exc}"
-        raise
-    finally:
-        if trace is not None:
-            trace.add_llm_call(
-                label=label,
-                model=OPENAI_MODEL_NAME,
-                reasoning_enabled=REASONING_ENABLED,
-                messages=messages,
-                reasoning=reasoning_log,
-                content=content,
+                tool_calls=[
+                    {"name": call["name"], "args": call["args"]}
+                    for call in tool_calls
+                ],
                 tokens=tokens or _NO_TOKENS,
                 response_metadata=response_metadata,
                 duration_seconds=round(time.perf_counter() - started, 3),

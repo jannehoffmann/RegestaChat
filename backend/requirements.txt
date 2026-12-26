@@ -5,8 +5,7 @@ pydantic==2.13.5
 python-dotenv==1.1.0
 
 # LLM
-langchain-openai==0.3.35
-langchain-core==0.3.79
+openai>=1.104.2
 
 # MCP (Client in backend/clients, Server in mcp_server/)
 fastmcp==2.11.3

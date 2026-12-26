@@ -26,12 +26,35 @@ class StreamChunk(TypedDict):
     type: Literal["reasoning", "content"]
     text: str
 
+
 class ToolCall(TypedDict):
     name: str
     args: dict[str, Any]
     id: str
 
 
-class Decision(TypedDict):
-    content: str
+class ToolCallsChunk(TypedDict):
+    type: Literal["tool_calls"]
     tool_calls: list[ToolCall]
+
+
+class ToolCallEvent(TypedDict):
+    type: Literal["tool_call"]
+    name: str
+    args: dict[str, Any]
+
+
+class RegestaSource(TypedDict, total=False):
+    identifier: Required[str]
+    date: str | None
+    label: str | None
+    url: str | None
+
+
+class SourcesEvent(TypedDict):
+    type: Literal["sources"]
+    sources: list[RegestaSource]
+
+
+LLMStreamEvent = StreamChunk | ToolCallsChunk
+ChatStreamEvent = StreamChunk | ToolCallEvent | SourcesEvent

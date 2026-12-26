@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from backend.config import TRACE_DIR, TRACE_ENABLED, MODEL_NAME
+from backend.config import TRACE_DIR, TRACE_ENABLED, OPENAI_MODEL_NAME
 
 
 def _jsonable(value: Any, _depth: int = 0) -> Any:
@@ -47,7 +47,7 @@ def _jsonable(value: Any, _depth: int = 0) -> Any:
 class Trace:
     def __init__(self, question: str):
         self.id = f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}_{uuid.uuid4().hex[:8]}"
-        self.model = MODEL_NAME
+        self.model = OPENAI_MODEL_NAME
         self.question = question
         self.started_at = datetime.now(timezone.utc)
         self._start_perf = time.perf_counter()
@@ -66,6 +66,7 @@ class Trace:
         messages: list[dict[str, Any]],
         reasoning: str,
         content: str,
+        tool_calls: list[dict[str, Any]] | None = None,
         tokens: dict[str, int | None],
         response_metadata: dict[str, Any] | None = None,
         duration_seconds: float | None = None,
@@ -80,6 +81,7 @@ class Trace:
                 "messages": _jsonable(messages),
                 "reasoning": reasoning,
                 "llm_reply": content,
+                "tool_calls": _jsonable(tool_calls or []),
                 "tokens": _jsonable(tokens),
                 "response_metadata": _jsonable(response_metadata or {}),
                 "duration_seconds": duration_seconds,
@@ -145,6 +147,7 @@ class Trace:
             "tool_calls": self.tools,
             "steps": self.steps,
             "final_answer": self.final_answer,
+            "sources": _jsonable(self.sources),
             "error": self.error,
         }
 
