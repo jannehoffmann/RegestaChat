@@ -67,6 +67,15 @@ async def stream_response(
                     "tool_call_id": call["id"],
                 })
         else:
+            messages.append(
+                Message(
+                    role="user",
+                    content=(
+                        "Du hast das Maximum an Tool-Aufrufen erreicht; weitere Tool-Aufrufe sind nicht mehr möglich. "
+                        "Beantworte die ursprüngliche Frage jetzt abschließend auf Deutsch anhand der bisher gefundenen Informationen."
+                    ),
+                )
+            )
             final_content = ""
             async for event in stream_chat(messages, tools=None, label="answer"):
                 if event["type"] == "tool_calls":
