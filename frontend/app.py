@@ -9,6 +9,20 @@ import streamlit as st
 # Titel der Anwendung
 st.title("Regesta Chat")
 
+
+def render_sources(sources: list[dict], *, expanded: bool = False) -> None:
+    if not sources:
+        return
+    with st.expander(f"Quellen ({len(sources)})", expanded=expanded):
+        for src in sources:
+            identifier = src.get("identifier") or "Unbekanntes Regest"
+            url = src.get("url")
+            date = src.get("date")
+            label = f"[{identifier}]({url})" if url else f"`{identifier}`"
+            suffix = f" – {date}" if date else ""
+            st.markdown(f"- {label}{suffix}")
+
+
 # Initialisierung des Chatverlaufs im Session State
 if "messages" not in st.session_state:
     st.session_state.messages = []
@@ -21,6 +35,7 @@ for message in st.session_state.messages:
             with st.expander("Denkprozess"):
                 st.markdown(message["reasoning"])
         st.markdown(message["content"])
+        render_sources(message.get("sources") or [])
 
 # Eingabefeld für neue Nachrichten
 prompt = st.chat_input("Frage stellen")
@@ -38,14 +53,16 @@ if prompt:
     with st.chat_message("user"):
         st.markdown(prompt)
 
-    # Platzhalter für Denkprozess und Antwort des Assistenten (notwendig, um beide während des Streamings zu aktualisieren)
+    # Platzhalter für Denkprozess, Antwort und Quellen des Assistenten
     reasoning = ""
     answer = ""
+    sources: list[dict] = []
 
     # Streaming der Antwort vom Backend-Server
     with st.chat_message("assistant"):
         reasoning_placeholder = st.empty()
         answer_placeholder = st.empty()
+        sources_placeholder = st.empty()
 
         # Streaming der Antwort vom Backend-Server (Endpunkt: /chat)
         with httpx.stream(
@@ -62,13 +79,14 @@ if prompt:
                 # Jeder Chunk ist ein JSON-Objekt mit "type":
                 #   "reasoning" / "content" -> enthält "text"
                 #   "tool_call"             -> enthält "name" und "args"
+                #   "sources"               -> enthält "sources" (Liste von Regest-Quellen)
                 chunk = json.loads(line.removeprefix("data:").strip())
                 chunk_type = chunk.get("type")
 
                 if chunk_type == "reasoning":
                     reasoning += chunk["text"]
                     with reasoning_placeholder.container():
-                        with st.expander("Denkprozess", expanded=True):
+                        with st.expander("Denkprozess", expanded=False):
                             st.markdown(reasoning)
                 elif chunk_type == "content":
                     answer += chunk["text"]
@@ -77,10 +95,15 @@ if prompt:
                     # Interner Tool-Aufruf des Modells: kurz sichtbar machen,
                     # aber nicht als Antworttext behandeln.
                     st.caption(f"🔧 Tool: `{chunk['name']}` {chunk['args']}")
+                elif chunk_type == "sources":
+                    sources = chunk.get("sources") or []
+                    with sources_placeholder.container():
+                        render_sources(sources, expanded=False)
 
     # Nach dem Streaming wird die vollständige Antwort des Assistenten zum Chatverlauf hinzugefügt
     st.session_state.messages.append({
         "role": "assistant",
         "content": answer,
         "reasoning": reasoning,
+        "sources": sources,
     })

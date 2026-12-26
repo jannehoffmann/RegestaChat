@@ -147,6 +147,7 @@ class Trace:
             "tool_calls": self.tools,
             "steps": self.steps,
             "final_answer": self.final_answer,
+            "sources": _jsonable(self.sources),
             "error": self.error,
         }
 

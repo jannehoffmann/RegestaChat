@@ -44,5 +44,17 @@ class ToolCallEvent(TypedDict):
     args: dict[str, Any]
 
 
+class RegestaSource(TypedDict, total=False):
+    identifier: Required[str]
+    date: str | None
+    label: str | None
+    url: str | None
+
+
+class SourcesEvent(TypedDict):
+    type: Literal["sources"]
+    sources: list[RegestaSource]
+
+
 LLMStreamEvent = StreamChunk | ToolCallsChunk
-ChatStreamEvent = StreamChunk | ToolCallEvent
+ChatStreamEvent = StreamChunk | ToolCallEvent | SourcesEvent
